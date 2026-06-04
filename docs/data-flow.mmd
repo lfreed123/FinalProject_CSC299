@@ -1,0 +1,35 @@
+%% DependenTree — end-to-end data flow
+%% Standalone Mermaid source. Render with the Mermaid CLI, the mermaid.live editor,
+%% or any Markdown viewer that supports Mermaid. Kept in sync with docs/architecture.md.
+flowchart TD
+    subgraph clients["Clients (thin — HTTP + render only)"]
+        CLI["CLI\n(Typer)"]
+        TUI["TUI\n(Textual)"]
+        WEB["Web GUI\n(React + Vite)"]
+    end
+
+    subgraph backend["Backend process (FastAPI / Uvicorn)"]
+        API["REST API layer\n(routes, JSON)"]
+        SVC["Service layer\n(scanner + matcher)"]
+        STORE["Storage layer\n(the only SQL)"]
+    end
+
+    DB[("SQLite\ndependentree.db")]
+    OSV{{"Vulnerability source\n(e.g. OSV.dev)"}}
+    PROJ[/"Scanned project\n(requirements.txt, etc.)"/]
+
+    CLI  -- "HTTP + JSON" --> API
+    TUI  -- "HTTP + JSON" --> API
+    WEB  -- "HTTP + JSON" --> API
+
+    API  --> SVC
+    SVC  -- "read manifest" --> PROJ
+    SVC  -- "query advisories" --> OSV
+    SVC  --> STORE
+    STORE <--> DB
+    STORE --> SVC
+    SVC  --> API
+
+    API  -- "JSON response" --> CLI
+    API  -- "JSON response" --> TUI
+    API  -- "JSON response" --> WEB

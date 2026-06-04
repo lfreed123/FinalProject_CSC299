@@ -1,0 +1,28 @@
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# SQLite database files (generated at runtime)
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+
+# Node / Web GUI
+node_modules/
+clients/web/dist/
+
+# Environment / secrets
+.env
+*.local
+
+# Editor / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
