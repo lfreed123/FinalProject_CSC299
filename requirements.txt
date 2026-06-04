@@ -1,0 +1,18 @@
+# DependenTree — Python dependencies
+# Install with:  pip install -r requirements.txt
+
+# --- Backend (the one server process) ---
+fastapi>=0.111        # REST API framework
+uvicorn[standard]>=0.30   # ASGI server that runs FastAPI
+
+# --- Clients ---
+typer>=0.12           # CLI client
+textual>=0.60         # TUI client
+
+# --- HTTP ---
+httpx>=0.27           # used by clients to call the API (and by FastAPI's TestClient)
+
+# --- Tests / tooling ---
+pytest>=8.0           # test runner
+black>=24.0           # formatter
+ruff>=0.5             # linter
