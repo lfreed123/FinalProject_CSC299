@@ -6,6 +6,7 @@ import sqlite3
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
+from backend.api.errors import database_busy
 from backend.api.schemas import (
     Component,
     ComponentCreate,
@@ -38,6 +39,12 @@ def add_component(payload: ComponentCreate, conn: sqlite3.Connection = Depends(g
             status_code=status.HTTP_409_CONFLICT,
             detail="component already exists",
         )
+    except sqlite3.OperationalError as exc:
+        # WAL + busy_timeout (see storage/db.py) make concurrent writers queue
+        # instead of failing. If contention still outlasts the backoff window,
+        # SQLite raises "database is locked" — surface it as a clean, retryable
+        # 503 rather than letting it escape as a raw 500 stack trace.
+        raise database_busy(exc)
 
 
 @router.get("/{component_id}/traverse", response_model=TraversalResult)

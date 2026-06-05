@@ -49,6 +49,15 @@ class BadRequest(ApiError):
     """The backend rejected the request as invalid (HTTP 400 / 422)."""
 
 
+class BackendBusy(ApiError):
+    """The backend was too busy to serve the request (HTTP 503).
+
+    Transient and retryable: under heavy concurrent writes a request can wait
+    out the backend's lock backoff and still not get through. The right
+    response is to back off and retry, not to treat it as a hard failure.
+    """
+
+
 class DepTreeClient:
     """A thin, typed wrapper around the DependenTree REST API.
 
@@ -200,6 +209,8 @@ class DepTreeClient:
             httpx.codes.UNPROCESSABLE_ENTITY,
         ):
             raise BadRequest(detail)
+        if response.status_code == httpx.codes.SERVICE_UNAVAILABLE:
+            raise BackendBusy(detail)
         raise ApiError(f"backend returned HTTP {response.status_code}: {detail}")
 
 

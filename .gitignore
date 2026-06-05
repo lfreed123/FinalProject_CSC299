@@ -10,6 +10,9 @@ __pycache__/
 # SQLite database files (generated at runtime)
 *.db
 *.db-journal
+# WAL mode (see backend/storage/db.py) writes these sidecar files next to the db
+*.db-wal
+*.db-shm
 *.sqlite
 *.sqlite3
 

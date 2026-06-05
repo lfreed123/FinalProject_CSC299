@@ -6,6 +6,7 @@ import sqlite3
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
+from backend.api.errors import database_busy
 from backend.api.schemas import Dependency, DependencyCreate
 from backend.services import graph as graph_service
 from backend.storage import repository
@@ -51,3 +52,7 @@ def map_dependency(
                 "must differ, and the edge must not already exist"
             ),
         )
+    except sqlite3.OperationalError as exc:
+        # Same concurrency story as POST /components: a lock that outlasts the
+        # busy_timeout backoff becomes a retryable 503, not a raw 500.
+        raise database_busy(exc)
