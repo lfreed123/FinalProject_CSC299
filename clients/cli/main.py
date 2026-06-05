@@ -14,6 +14,7 @@ Run it with:
 from __future__ import annotations
 
 import os
+from pathlib import Path
 
 import typer
 
@@ -116,6 +117,47 @@ def check(
         except ApiError as exc:
             _fail(str(exc))
     typer.echo(formatting.format_impact(traversal))
+
+
+@app.command()
+def impact(
+    ctx: typer.Context,
+    name: str = typer.Option(..., "--name", help="Core library to assess."),
+    version: str | None = typer.Option(
+        None, "--version", help="Pin to one version (needed if the name is ambiguous)."
+    ),
+    output: Path | None = typer.Option(
+        None,
+        "--output",
+        "-o",
+        help="Write the markdown report to this file instead of printing it.",
+    ),
+) -> None:
+    """Write a markdown impact report for a core library: which dependent
+    microservices break if it ships a breaking change.
+
+    Reuses the same upstream blast-radius the `check` command walks, then scores
+    the risk and renders it as a developer-facing report.
+    """
+    with _make_client(ctx.obj["api_url"]) as client:
+        try:
+            component = _resolve_one(client, name, version)
+            traversal = client.traverse(component["id"], IMPACT)
+        except ApiError as exc:
+            _fail(str(exc))
+    report = formatting.format_impact_report(traversal)
+
+    if output is None:
+        typer.echo(report)
+        return
+
+    try:
+        output.write_text(report, encoding="utf-8")
+    except OSError as exc:
+        _fail(f"could not write report to {output}: {exc}")
+    typer.echo(
+        f"Wrote impact report for {formatting.component_label(component)} to {output}."
+    )
 
 
 @app.command()

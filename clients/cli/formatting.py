@@ -63,6 +63,118 @@ def format_impact(traversal: dict) -> str:
     return "\n".join(lines)
 
 
+def _impact_metrics(nodes: list[dict]) -> dict:
+    """Derive the risk metrics for a library from its upstream dependents.
+
+    `nodes` are the components that depend on the library (each tagged with
+    `depth` and `is_root` by the backend's traversal). Everything here is a
+    count over that list — no graph walking, the backend already did that.
+    """
+    return {
+        # everything that transitively depends on the library
+        "blast_radius": len(nodes),
+        # immediate dependents (one hop away)
+        "direct_dependents": sum(1 for node in nodes if node["depth"] == 1),
+        # dependents that are scanned projects — the microservices that break
+        "affected_services": sum(1 for node in nodes if node.get("is_root")),
+    }
+
+
+def _risk_score(metrics: dict) -> int:
+    """A single comparable number. Weights services heavily, since a broken
+    microservice is the outcome developers actually care about."""
+    return (
+        metrics["affected_services"] * 10
+        + metrics["blast_radius"]
+        + metrics["direct_dependents"]
+    )
+
+
+def _risk_tier(metrics: dict) -> str:
+    """Bucket the risk for an at-a-glance verdict. First match wins."""
+    if metrics["affected_services"] >= 3 or metrics["blast_radius"] >= 10:
+        return "Critical"
+    if metrics["affected_services"] >= 1:
+        return "High"
+    if metrics["blast_radius"] >= 3:
+        return "Medium"
+    return "Low"
+
+
+def _methodology_lines() -> list[str]:
+    """The footer that makes the numbers above transparent and reproducible."""
+    return [
+        "## Methodology",
+        "",
+        "Blast radius = transitive **upstream** dependents (components that depend "
+        "on this one). Risk score = `affected_services * 10 + blast_radius + "
+        "direct_dependents`. Tiers: Critical (>=3 services or blast radius >=10), "
+        "High (>=1 service), Medium (blast radius >=3), Low otherwise.",
+    ]
+
+
+def format_impact_report(traversal: dict) -> str:
+    """Render a markdown impact report for one library (`deptree impact`).
+
+    `traversal` is the backend's upstream TraversalResult: `root` is the library
+    under scrutiny and `nodes` are the components that depend on it. The report
+    warns which dependent microservices break if the library ships a breaking
+    change. Pure: it returns the markdown string; the caller prints or saves it.
+    """
+    root_label = component_label(traversal["root"])
+    nodes = traversal["nodes"]
+    metrics = _impact_metrics(nodes)
+
+    lines = [
+        f"# Dependency Impact Report — {root_label}",
+        "",
+        "_Source: DependenTree graph (upstream blast radius)._",
+        "",
+        "## Risk summary",
+        "",
+        f"- **Risk tier:** {_risk_tier(metrics)}",
+        f"- **Risk score:** {_risk_score(metrics)}",
+        f"- **Direct dependents:** {metrics['direct_dependents']}",
+        f"- **Blast radius (transitive dependents):** {metrics['blast_radius']}",
+        f"- **Microservices affected:** {metrics['affected_services']}",
+        "",
+    ]
+
+    if not nodes:
+        lines += [
+            f"Nothing depends on {root_label}. A breaking change here is safe to "
+            "release in isolation.",
+            "",
+        ]
+        return "\n".join(lines + _methodology_lines())
+
+    services = [node for node in nodes if node.get("is_root")]
+    lines += [
+        f"## Microservices that break if {root_label} ships a breaking change",
+        "",
+    ]
+    if services:
+        lines += [
+            f"- `{component_label(node)}` — {_hops(node['depth'])}" for node in services
+        ]
+    else:
+        lines.append(
+            "- None of the dependents are marked as services (`is_root`); "
+            "see all transitive dependents below."
+        )
+    lines.append("")
+
+    lines += [f"## All transitive dependents ({len(nodes)})", ""]
+    for node in nodes:
+        service_note = " — service" if node.get("is_root") else ""
+        lines.append(
+            f"- `{component_label(node)}` — {_hops(node['depth'])}{service_note}"
+        )
+    lines.append("")
+
+    return "\n".join(lines + _methodology_lines())
+
+
 def format_graph(graph: dict) -> str:
     """Render the whole graph (`deptree list`) as nodes plus edges.
 

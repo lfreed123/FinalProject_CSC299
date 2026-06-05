@@ -144,6 +144,80 @@ def test_check_command_with_dependencies_flag_walks_downstream(
     assert requests[-1].url.params["direction"] == "downstream"
 
 
+def test_impact_command_renders_report(monkeypatch, fake_backend, component_json):
+    graph = {
+        "nodes": [component_json(id=1, name="libcore", version="2.0.0")],
+        "edges": [],
+    }
+    traversal = {
+        "root": component_json(id=1, name="libcore", version="2.0.0"),
+        "direction": "upstream",
+        "nodes": [
+            {
+                **component_json(
+                    id=2, name="checkout-service", version="3.1.0", is_root=True
+                ),
+                "depth": 1,
+            },
+            {**component_json(id=3, name="auth-lib", version="1.0.0"), "depth": 2},
+        ],
+        "edges": [],
+    }
+    client, requests = fake_backend(
+        {
+            ("GET", "/graph"): (200, graph),
+            ("GET", "/components/1/traverse"): (200, traversal),
+        }
+    )
+    _patch_client(monkeypatch, client)
+
+    result = runner.invoke(main.app, ["impact", "--name", "libcore"])
+
+    assert result.exit_code == 0, result.output
+    assert "# Dependency Impact Report — libcore@2.0.0" in result.output
+    assert "**Risk tier:** High" in result.output
+    assert "**Microservices affected:** 1" in result.output
+    assert "checkout-service@3.1.0` — 1 hop" in result.output
+    # Impact is the upstream blast radius, never the library's own dependencies.
+    assert requests[-1].url.params["direction"] == "upstream"
+
+
+def test_impact_command_writes_to_file(
+    monkeypatch, fake_backend, component_json, tmp_path
+):
+    graph = {
+        "nodes": [component_json(id=1, name="libcore", version="2.0.0")],
+        "edges": [],
+    }
+    traversal = {
+        "root": component_json(id=1, name="libcore", version="2.0.0"),
+        "direction": "upstream",
+        "nodes": [],
+        "edges": [],
+    }
+    client, _ = fake_backend(
+        {
+            ("GET", "/graph"): (200, graph),
+            ("GET", "/components/1/traverse"): (200, traversal),
+        }
+    )
+    _patch_client(monkeypatch, client)
+    report_path = tmp_path / "impact.md"
+
+    result = runner.invoke(
+        main.app, ["impact", "--name", "libcore", "--output", str(report_path)]
+    )
+
+    assert result.exit_code == 0, result.output
+    assert report_path.exists()
+    contents = report_path.read_text(encoding="utf-8")
+    assert "# Dependency Impact Report — libcore@2.0.0" in contents
+    # Nothing depends on it -> the report says so and the tier is the lowest.
+    assert "**Risk tier:** Low" in contents
+    assert "safe to release in isolation" in contents
+    assert f"to {report_path}." in result.output
+
+
 def test_list_command_renders_graph(monkeypatch, fake_backend, component_json):
     graph = {
         "nodes": [
