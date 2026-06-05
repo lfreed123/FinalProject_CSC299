@@ -25,9 +25,17 @@ DEFAULT_DB_PATH = "dependentree.db"
 # the lock because another connection holds it, SQLite sleeps and retries
 # internally for up to this long before raising "database is locked". The
 # default is 0 (fail instantly), which is precisely what makes concurrent
-# writers crash — so we always raise it. Overridable so a stress test can tune
-# the contention window.
-DEFAULT_BUSY_TIMEOUT_MS = 5000
+# writers crash — so we always raise it.
+#
+# But this wait BLOCKS the worker thread serving the request: FastAPI runs each
+# sync route on a bounded thread pool, so a writer parked here holds a worker
+# for up to this long. Set too high, a write burst parks every worker and even
+# read-only routes (/health, /graph) starve. So we keep it modest — long enough
+# to ride out normal contention, short enough to bound worst-case thread-hold —
+# and widen the pool in backend/main.py so reads keep flowing. A request whose
+# wait still outlasts this becomes a clean, retryable 503 (see api/errors.py).
+# Overridable so a stress test can tune the contention window.
+DEFAULT_BUSY_TIMEOUT_MS = 1000
 
 
 def _database_path() -> str:
