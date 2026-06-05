@@ -55,12 +55,13 @@ def connect(db_path: str) -> sqlite3.Connection:
       * foreign_keys = ON makes SQLite actually enforce the foreign-key
         constraints in the schema. SQLite leaves this OFF by default, and the
         setting is per-connection — it must be set every time we connect.
-      * journal_mode = WAL (Write-Ahead Logging) lets readers and the single
-        writer proceed at the same time, instead of the default rollback journal
-        that locks the *whole* database on every write. This is what stops
-        concurrent clients from tripping over each other. WAL is a property of
-        the database file and persists once set, so re-setting it per connection
-        is a cheap confirmation, not a reset.
+        journal_mode = WAL is deliberately NOT set here. WAL (Write-Ahead
+        Logging) lets readers and the single writer proceed at the same time
+        instead of locking the whole database on every write, but it is a
+        property of the database *file* that persists once set — so re-issuing
+        it on every request's connection was redundant hot-path work. It is set
+        once, during one-time file setup (see initialize_schema); every later
+        connection inherits it from the file.
       * busy_timeout turns SQLite's built-in lock retry/backoff on (see
         DEFAULT_BUSY_TIMEOUT_MS). Per-connection, so set on every connect.
       * synchronous = NORMAL is the recommended, durable pairing with WAL: it
@@ -78,7 +79,6 @@ def connect(db_path: str) -> sqlite3.Connection:
     conn = sqlite3.connect(db_path, check_same_thread=False)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
-    conn.execute("PRAGMA journal_mode = WAL")
     conn.execute(f"PRAGMA busy_timeout = {_busy_timeout_ms()}")
     conn.execute("PRAGMA synchronous = NORMAL")
     return conn
@@ -89,7 +89,13 @@ def initialize_schema(conn: sqlite3.Connection) -> None:
 
     schema.sql uses CREATE ... IF NOT EXISTS throughout, so running this against
     an existing database is a harmless no-op rather than an error.
+
+    This is also where journal_mode = WAL is enabled. WAL is a persistent,
+    file-level setting (unlike the per-connection pragmas in connect), so it
+    belongs with one-time file setup rather than on every request's connection.
+    Once set, every later connection to this file inherits WAL automatically.
     """
+    conn.execute("PRAGMA journal_mode = WAL")
     conn.executescript(SCHEMA_PATH.read_text(encoding="utf-8"))
 
 

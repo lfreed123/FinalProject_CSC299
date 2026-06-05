@@ -14,13 +14,35 @@ import threading
 from backend.storage import db, repository
 
 
-def test_connect_enables_wal_journal_mode(test_db_path):
-    """WAL lets readers and the single writer proceed without a whole-db lock."""
+def test_initialize_schema_enables_wal_journal_mode(test_db_path):
+    """WAL lets readers and the single writer proceed without a whole-db lock.
+
+    WAL is a persistent, file-level setting, so it is enabled once during
+    initialize_schema rather than on every connect (see backend/storage/db.py).
+    """
     conn = db.connect(test_db_path)
     try:
+        db.initialize_schema(conn)
         mode = conn.execute("PRAGMA journal_mode").fetchone()[0]
     finally:
         conn.close()
+    assert mode.lower() == "wal"
+
+
+def test_wal_persists_to_later_connections(test_db_path):
+    """Once initialize_schema sets WAL on the file, a fresh connection that never
+    runs the pragma itself still opens in WAL — proof connect needn't re-set it."""
+    setup = db.connect(test_db_path)
+    try:
+        db.initialize_schema(setup)
+    finally:
+        setup.close()
+
+    later = db.connect(test_db_path)
+    try:
+        mode = later.execute("PRAGMA journal_mode").fetchone()[0]
+    finally:
+        later.close()
     assert mode.lower() == "wal"
 
 
